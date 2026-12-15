@@ -182,6 +182,22 @@ jobs:
     name: SonarCloud
     runs-on: ubuntu-latest
     needs: api
+    # Secretless analysis (2026-12-15). This job used a personal token stored as
+    # SONAR_TOKEN. Those carry an expiry -- 7, 30, 60 or 90 days, or a custom
+    # date -- and the one written on 14 August lapsed around 13 September, which
+    # left 17 checks green and this one red for two months: the scan never
+    # reached the code, so the figures on sonarcloud.io aged invisibly. Here
+    # `id-token: write` lets the job ask GitHub for a signed identity token, the
+    # auth action exchanges it for a 30-minute token scoped to this one project,
+    # and there is nothing left to rotate. Requires the organization toggle:
+    # Administration -> Organization settings -> Analysis -> "Enable secretless
+    # analysis for GitHub Actions". Job-level permissions replace the top-level
+    # block rather than adding to it, so contents: read is repeated. Fork PRs are
+    # unsupported -- GitHub withholds id-token: write from them -- but
+    # Dependabot's branches are same-repo, so they still get a token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -192,8 +208,10 @@ jobs:
           path: api
       # Fatal, unlike the security scans below. This step does not judge the
       # code -- it only proves the analysis ran -- so the only way it fails is a
-      # configuration fault: a missing or expired SONAR_TOKEN, an unreadable
-      # coverage.xml, Automatic Analysis switched back on. Every one of those
+      # configuration fault: an OIDC token SonarCloud refuses (organization
+      # toggle off, `id-token: write` missing, repository unbound from the
+      # project), an unreadable coverage.xml, Automatic Analysis switched back
+      # on. Every one of those
       # means the figures on sonarcloud.io are stale while CI shows green, which
       # is exactly what happened between 15 and 18 August 2026 and went unnoticed
       # because this step was `continue-on-error`.
@@ -215,10 +233,15 @@ jobs:
       # container here (a real improvement, and a real change to that rule) or
       # mocking psycopg2 deep enough to run SQL no database ever parses, which
       # buys the number by spending its meaning. See §4.9.4.
+      #
+      # Adjacent to the scan on purpose: the token this exports lives 30 minutes,
+      # so checkout and the artifact download above stay in front of it.
+      # sonar-project.properties already carries the organization and the project
+      # key, which is why the action needs no inputs.
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
       - name: SonarCloud scan
         uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: https://sonarcloud.io
 
   # --- Security jobs below: continue-on-error on the scan step only, so a
