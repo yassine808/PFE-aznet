@@ -25,6 +25,15 @@ jobs:
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
+    # gitleaks lists the pull request's commits (`GET /pulls/{n}/commits`) to
+    # scan what the branch adds; the workflow-wide `contents: read` does not
+    # cover that endpoint, so every PR failed this job with 403 "Resource not
+    # accessible by integration" while pushes to main passed. Job-level
+    # permissions replace the top-level block rather than adding to it, which
+    # is why `contents: read` is repeated here.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
